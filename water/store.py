@@ -4,6 +4,8 @@ import re
 import sqlite3
 from fractions import Fraction
 
+from .receipt_index import ensure_receipt_schema, remember_receipt
+
 KINDS = ('filter_cell filter_run wash_event wash_cycle washwater_basin wash_source '
          'disposal contact_lane water_parcel chemical_batch dose_event contact_interval '
          'path_attempt assessment reservoir_cell water_inventory port mix_transfer '
@@ -101,6 +103,7 @@ class Book:
             self.db.execute('CREATE TABLE IF NOT EXISTS ledger (seq INTEGER REFERENCES event(seq), account TEXT NOT NULL, unit TEXT NOT NULL, amount TEXT NOT NULL)')
             for kind in KINDS:
                 self.db.execute(f'CREATE TABLE IF NOT EXISTS {kind} (id TEXT PRIMARY KEY, seq INTEGER NOT NULL REFERENCES event(seq), data TEXT NOT NULL)')
+            ensure_receipt_schema(self.db)
             self.db.commit()
         except BaseException:
             self.db.rollback()
@@ -159,6 +162,9 @@ class Book:
         signature = dump(normalize([group, operation, payload]))
         self.db.execute('BEGIN IMMEDIATE')
         try:
+            # Books written by older versions may lack the receipt projection;
+            # create it inside this transaction so the write can maintain it.
+            ensure_receipt_schema(self.db)
             existing = self.db.execute('SELECT seq,signature FROM command WHERE id=?', (command,)).fetchone()
             if existing is None and action is not None:
                 existing = self.db.execute('SELECT seq,signature FROM event WHERE action=?', (action,)).fetchone()
@@ -186,6 +192,7 @@ class Book:
                 receipt.update(seq=self.seq, command=command, action=action, target=target, at=at,
                                version=version, group=group, operation=operation)
                 self.db.execute('UPDATE event SET receipt=? WHERE seq=?', (dump(receipt), self.seq))
+                remember_receipt(self.db, self.seq, receipt)
             self.db.commit()
             return receipt
         except BaseException:

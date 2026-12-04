@@ -17,6 +17,13 @@ def query_args(parser):
     parser.add_argument('--start', type=int)
     parser.add_argument('--end', type=int)
     parser.add_argument('--concentration', help='整数或 {"n":分子,"d":分母}')
+    parser.add_argument('--page-size', '--page', dest='page_size', type=int,
+                        help='回执快路径：每页回执条数；给出后只走标识+分钟的索引查询')
+    parser.add_argument('--cursor', '--continuation', '--token', dest='cursor',
+                        help='上一页返回的续查凭据；仅凭凭据即可跨进程/重开续查')
+    parser.add_argument('--mode', choices=('restart', 'snapshot'), default='restart',
+                        help='续查一致性：restart=条目或报送号变化即要求从第一页重开（默认）；'
+                             'snapshot=续查沿用第一页锁定的账况')
 
 
 def parser():
@@ -57,21 +64,35 @@ def main(argv=None):
                 book.init()
                 result = dict(status='success', schema_version=1)
             elif operation in ('audit', 'show'):
-                book.db.execute('BEGIN')
-                if operation == 'audit':
-                    result = audit(book)
-                else:
-                    params = {name: getattr(args, name) for name in ('kind', 'identity', 'at', 'start', 'end')}
+                fast_show = operation == 'show' and (args.page_size is not None or args.cursor is not None)
+                if fast_show:
+                    params = {name: getattr(args, name) for name in
+                              ('kind', 'identity', 'at', 'start', 'end', 'page_size', 'cursor', 'mode')}
                     for name in ('at', 'start', 'end'):
                         if params[name] is not None:
                             number(params[name], integer=True)
-                    if args.concentration is not None:
-                        params['concentration'] = number(json.loads(args.concentration))
+                    params['group'] = args.group if args.group in GROUPS else None
+                    # receipt_page prepares the durable index on its own and
+                    # runs the read inside a short snapshot transaction.
                     result = show(book, **params)
-                    if args.group in GROUPS:
-                        result['objects'] = [row for row in result['objects'] if row['kind'] in TABLES[args.group].split()]
-                        result['receipts'] = [r for r in result['receipts'] if r['group'] == args.group]
-                book.db.rollback()
+                else:
+                    book.db.execute('BEGIN')
+                    try:
+                        if operation == 'audit':
+                            result = audit(book)
+                        else:
+                            params = {name: getattr(args, name) for name in ('kind', 'identity', 'at', 'start', 'end')}
+                            for name in ('at', 'start', 'end'):
+                                if params[name] is not None:
+                                    number(params[name], integer=True)
+                            if args.concentration is not None:
+                                params['concentration'] = number(json.loads(args.concentration))
+                            result = show(book, **params)
+                            if args.group in GROUPS:
+                                result['objects'] = [row for row in result['objects'] if row['kind'] in TABLES[args.group].split()]
+                                result['receipts'] = [r for r in result['receipts'] if r['group'] == args.group]
+                    finally:
+                        book.db.rollback()
             elif operation == 'demo':
                 result = demo(book, args.scenario)
             else:

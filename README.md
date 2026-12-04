@@ -19,9 +19,24 @@ rm -r "$work"
 
 ## 命令与重试
 
-所有写请求用 `--file` 传 UTF-8 JSON。请求共用 `command`、`target`、`at`、`version`。实际动作另加 `action`。ID 用字母、数字、下划线、点、冒号或连字符。`setup` 用 `kind` 和 `data`。`plan` 与 `observe` 用 `entity` 和 `data`，观测另填 `measured`，确认时间 `at` 即收到时间。观测和计划只存证。`show` 以 `--kind`、`--id`、`--start`、`--end` 查询对象及回执。`--at` 进行只读投影，`--concentration` 给出指定浓度下滤量上界。事件序 `seq` 标明同刻顺序。
+所有写请求用 `--file` 传 UTF-8 JSON。请求共用 `command`、`target`、`at`、`version`。实际动作另加 `action`。ID 用字母、数字、下划线、点、冒号或连字符。`setup` 用 `kind` 和 `data`。`plan` 与 `observe` 用 `entity` 和 `data`，观测另填 `measured`，确认时间 `at` 即收到时间。观测和计划只存证。`show` 以 `--kind`、`--id`、`--start`、`--end` 查询对象及回执；加 `--page-size`/`--cursor` 走只查回执的索引快路径（见下文「回执快路径与交班续查」）。`--at` 进行只读投影，`--concentration` 给出指定浓度下滤量上界。事件序 `seq` 标明同刻顺序。
 
 退出码 `0` 用于成功与已接受的未达标实绩，需读回执 `status` 区分 `success` 和 `accepted_unmet`。退出码 `2` 用于拒绝、身份冲突、审计差异或 CLI 用法错误。退出码 `1` 用于输入文件、存储或场景执行异常。带 `seq` 的拒绝已记账且业务状态已回滚，修正条件后以新命令和新实作身份申报，仍引用原水团、洗次或池格。相同命令或实作的有效负载原样重放返回原回执。存储异常整体回滚后可用原身份重试。查询回执中的 `commands` 列出已收到的命令身份。
+
+## 回执快路径与交班续查
+
+交班员持格号、实作号或报送号查一个分钟区间内的回执时，用 `show` 的回执分页快路径；它走 `receipt_index` 本地索引（首次查询自动做一次性、可重复的索引准备，冻结版账簿同样可用；索引只是可重建的投影），只解码当页回执，不枚举业务对象，也不遍历区间内不匹配的事件。命中口径与 `audit.history` 完全一致：`--id` 命中回执 `target`（格号等目标）、`action`（实作号）或 `command` 表中任一报送号；`--start`、`--end` 为含端点的分钟；同一事件多重命中只返回一份；按 `seq` 原事件序排列；成功与业务拒绝回执都返回；每份回执的 `commands` 是该次读取下的完整报送号列表。
+
+```sh
+# 第一页：每页 1 条；保存 receipts[0] 与 cursor（续查凭据，纯字符串，可写文件）
+python3 -B -m water --db "$work/plant.db" show --id A --start 7 --end 7 --page-size 1
+# 关掉程序、甚至换进程后，仅凭凭据续查（不必保留连接或原进程）
+python3 -B -m water --db "$work/plant.db" show --cursor '<上一页 cursor>'
+```
+
+分页响应字段：`receipts`、`cursor`（末页为 `null`）、`has_more`、`page.page_size/returned`、`status`、`mode`、`query`、`fingerprint`。`status` 有三种：`ok`（本页有回执且还有后续）、`complete`（正常到末页，`cursor=null`）、`restart_required`（默认 `--mode restart` 下，续查时发现本次查询的命中条目或任一报送号相对首页已提交账况发生变化，例如旧动作被人用新报送号重送）。出现 `restart_required` 时本页不返回回执、`cursor=null`，交班应暂停拼接，用同一 `--id/--start/--end` 从第一页重开；重开后的清单按新的 `seq` 序包含迟到进入范围的旧事件（例如补挂了 A 格号的 B 格旧取水会排在两笔 A 取水之前）。冲突或回滚的报送随事务一起消失，不会改变查询结果。
+
+需要让一次交班始终对应首页所见账况时，用 `--mode snapshot`：首页凭据锁定完整命中序号清单和当时的报送号集合，后续页即使有新报送号也仍按原清单交完，后来挂上的报送号留给下一次新查询；该模式下续查只会得到 `ok` 或 `complete`。两种模式都不要求原进程或数据库连接存活，两页之间正常写请求与同内容重送可继续办理。Python 入口为 `water.audit.receipt_page(book, identity=..., start=..., end=..., page_size=..., cursor=..., mode=...)`；不带分页参数的 `show` 与 `audit` 调用和返回格式保持不变。回归见 `tests/test_handover.py`（旧账等价、跨进程续查、迟到报送号前后两份清单、首页条目补号触发重开、快照模式、小账/大账同页与查询计划/解码计数、冻结基线账簿、冲突回滚）。
 
 举例，登记滤池曲线版本的文件内容如下。
 
