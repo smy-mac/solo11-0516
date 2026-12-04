@@ -58,6 +58,7 @@ python3 -B -m water filter backwash --help
 | `contact reroute` | `lane`，可填当前目标 `path_version`，公共版本仍指原尝试 |
 | `contact discharge` | `destination` |
 | `contact switch` | 对空廊道填 `new_version` |
+| `contact recall` | 对药批撤用，无额外字段 |
 
 各段 `[start,end)` 使用显式精确分钟，`end≤at`。流动时长为段有效容积除以流量。驻留要求具名入段证据和零流量，驻留结束后可从同一端点继续流动。廊段以外的间隔只衰减和增龄。10 毫升水的需氯为 10 微克，实投 1 毫升浓度 50 的药液后剩 40 微克。两段各 20 毫升，流量 10、`k=1/2` 时浓度 `4→3→2`，CT 分别 7 和 5，出口质量 20 微克。衰减触零后 CT 停止增长。`batch_expired` 在到期分钟即生效。`demand_unmet` 可由新实投补偿。`unproved_occupancy`、`interval_already_settled`、`wrong_segment` 与 `short_or_long_flow` 拒绝无效接触证据。`observed_bypass` 记实际隔离，回流新开尝试。核定后入格仍检查 `low_outlet_residual`。
 
@@ -72,8 +73,16 @@ python3 -B -m water filter backwash --help
 | `reservoir draw` | `port,volume` |
 | `reservoir isolate` / `reservoir reopen` | 隔离关闭出水口，复开用 `ports` 指定开启的出水口 |
 | `reservoir valve` / `reservoir switch` | `valve` 对端口指定 `open` 及可选 `new_version`。`switch` 对池格指定 `new_version`，确认分钟先按旧版结账 |
+| `reservoir drain` | 对撤用停供格填 `witness,destination,volume`，整格结清到具名弃水账 |
+| `reservoir release` | 对已排清的撤用停供格确认解除闭锁，无额外字段 |
 
 同刻混合 `(10,20,40)` 与 `(10,40,0)` 得 `(20,60,40)`。取 5 后带走 `(5,15,10)`。有水格平均龄为 `A/V`，残留为 `M/V`。每分钟 `A` 增 `V`，`M` 减 `k×V` 并在零截断。`low_residual` 或 `high_age` 任一阻断供出。`port_closed`、`wrong_direction`、`wrong_port_use` 和 `cell_isolated` 标明实际连接障碍。`cell_capacity` 表示余容不足。隔离格以专用恢复连接接收，复开时再核两项门槛和正体积。
+
+## 药批撤用
+
+`contact recall` 对具名药批报送撤用，以实账受理顺序生效。按已落账的实投记录认定受影响水团（同一水团多次实投只算一团，确已扣药但当次未满足需氯量的实投同样认定），并按每笔入池、转格、取水、反洗实作发生时的混合比例重放账簿，给出受影响水目前所在的格及份额，以及已带走这部分水的取水和反洗实作号与各自份额。撤用只改变当前可用性：提交时各处的体积、余氯质量和龄矩不变，已办成的入池及其评估凭据原样可查。撤用后正常投药不再扣该批库存（`batch_recalled`），曾用过该批且尚未入池的水团不得凭改道后的合格评估入池（`parcel_recalled`），仍有受影响存量的格全部被扣住普通供出（`recall_locked`，取水、转格和反洗供出同样挡住），与该批无关的格不受影响。旧版写就的账簿重开后即可办理撤用；同一撤用实作重送返回原回执，不重复改变停供状态。
+
+受影响格用 `reservoir drain` 凭单独见证把整格水移到具名弃水账，按原有计量口径一次结清三项余额（`partial_recall_drain` 拒绝部分排放），之后可接收无关水团。日常办理采用值班闭锁：排清并补水后普通供出仍被扣住，直到值班员用 `reservoir release` 单独确认解除（未排清时 `recall_not_drained`）。`show` 的池格投影以 `recall_hold` 给出 `held`（当前是否扣住供出）、`pending_clearance`（是否还欠确认）和已解除的累计份额。撤用联锁不取代原有水质核定和人工关阀、隔离，各项效力并存。
 
 ## 单位和核对
 

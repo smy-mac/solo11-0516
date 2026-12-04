@@ -1,5 +1,6 @@
 """Expiring chemical stock and a single demand obligation per parcel."""
 from .contact import active_lane, confirmed, get_attempt, wait
+from .recall import guard_recalled_batch
 from .store import advance_clock, ident, number, require
 
 
@@ -12,6 +13,7 @@ def dose(book, request):
     volume = number(request['volume'], integer=True, positive=True)
     at = request['at']
     require(at < batch['expires'], 'batch_expired')
+    guard_recalled_batch(book, batch_key)
     require(volume <= batch['stock'], 'chemical_shortage', upper_volume=batch['stock'])
     lane = active_lane(book, key, attempt)
     if attempt['entered'] is not None:

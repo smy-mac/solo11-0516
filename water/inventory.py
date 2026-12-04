@@ -1,5 +1,5 @@
 """Independent fully mixed cells and atomic volume/mass/age transfers."""
-from . import ports
+from . import ports, recall
 from .store import advance_clock, ident, number, require
 
 
@@ -75,6 +75,7 @@ def withdraw(book, key, port, purpose, volume, at, destination, *, request=None,
         book.match(request, cell)
     connection = ports.connection(book, port, source=key, uses={purpose}, at=at, start=start)
     require(not cell['isolated'], 'cell_isolated')
+    recall.guard_normal_supply(book, key)
     quality(body, rule)
     before = balance(body)
     moved = take(body, volume)
@@ -100,6 +101,7 @@ def admit(book, request):
     connection = ports.connection(book, request['port'], target=key,
                                   uses={'recovery'} if cell['isolated'] else {'inlet', 'recovery'}, at=request['at'])
     parcel = ident(request['parcel'])
+    recall.guard_parcel(book, parcel)
     source, evidence = handoff(book, parcel, request['at'], key)
     moved = balance(source)
     add(cell, body, moved)
@@ -119,6 +121,7 @@ def transfer(book, request):
     dst, b, _ = account(book, destination, request['at'])
     book.match(request, src)
     require(not src['isolated'], 'cell_isolated')
+    recall.guard_normal_supply(book, key)
     quality(a, rule)
     connection = ports.connection(book, request['port'], source=key, target=destination,
                                   uses={'recovery_transfer'} if dst['isolated'] else {'transfer', 'recovery_transfer'}, at=request['at'])

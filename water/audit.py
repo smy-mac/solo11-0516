@@ -1,6 +1,7 @@
 """Read-only account reconciliation, receipt history and time projections."""
 from collections import defaultdict
 
+from . import recall
 from .backwash import obligations
 from .filtration import remaining
 from .inventory import account, age, failures, ratios
@@ -79,7 +80,8 @@ def show(book, *, kind=None, identity=None, at=None, start=None, end=None, conce
                 query_at = at if at is not None else book.get('water_inventory', key)['clock']
                 _, body, rule = account(book, key, query_at, project=True)
                 row.update(inventory=body, projected=at is not None, **ratios(body),
-                           blockers=failures(body, rule), free_capacity=state['capacity'] - body['V'])
+                           blockers=failures(body, rule), free_capacity=state['capacity'] - body['V'],
+                           recall_hold=recall.interlock(book, key))
             if table == 'water_parcel':
                 if state.get('attempt'):
                     attempt = book.get('path_attempt', state['attempt'])
@@ -101,6 +103,8 @@ def show(book, *, kind=None, identity=None, at=None, start=None, end=None, conce
                         blockers += ['unreachable']
                     if cell['isolated']:
                         blockers += ['cell_isolated']
+                    if recall.tainted(book, cell_key):
+                        blockers += [recall.LOCKED]
                     if not state['open']:
                         blockers += ['port_closed']
                     supply.append(dict(cell=cell_key, available=0 if blockers else body['V'],
