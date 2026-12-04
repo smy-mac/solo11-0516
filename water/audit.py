@@ -1,5 +1,5 @@
 """Read-only account reconciliation, receipt history and time projections."""
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from .backwash import obligations
 from .filtration import remaining
@@ -54,6 +54,21 @@ def audit(book):
                     entries[-2:] != [(f"cell:{transfer['source']}", -value),
                                      (f"cell:{transfer['destination']}", value)]):
                 errors.append(dict(transfer=key, unit=unit))
+    for key, execution, seq in book.items('blend_execution'):
+        expected = defaultdict(list)
+        for hop in execution['hops']:
+            for unit, value in hop['debit'].items():
+                if value != hop['credit'][unit]:
+                    errors.append(dict(blend=key, port=hop['port'], unit=unit))
+                if value:
+                    expected[unit].append((f"cell:{hop['source']}", -value))
+                    expected[unit].append((f"cell:{hop['destination']}", value))
+        for unit, pairs in expected.items():
+            entries = Counter((name, load(amount)) for name, amount in book.db.execute(
+                'SELECT account,amount FROM ledger WHERE seq=? AND unit=? ORDER BY rowid', (seq, unit)))
+            missing = Counter(pairs) - entries
+            if missing:
+                errors.append(dict(blend=key, unit=unit, missing=sorted(missing)))
     return dict(ok=not errors, discrepancies=errors, accounts=dict(accounts),
                 origins=[dict(id=key, seq=seq, kind=kind, quantity=load(qty))
                          for key, seq, kind, qty in book.db.execute('SELECT * FROM source ORDER BY seq,id')],

@@ -70,10 +70,14 @@ python3 -B -m water filter backwash --help
 | `reservoir admit` | `parcel,port` |
 | `reservoir transfer` | `destination,port,volume` |
 | `reservoir draw` | `port,volume` |
+| `reservoir quote` | `port,volume,ports,max_transfers,limit`，只读补混试算，不写账 |
+| `reservoir blend` | `port,volume,hops`，每跳填 `port,volume`，按提交跳序整单实作 |
 | `reservoir isolate` / `reservoir reopen` | 隔离关闭出水口，复开用 `ports` 指定开启的出水口 |
 | `reservoir valve` / `reservoir switch` | `valve` 对端口指定 `open` 及可选 `new_version`。`switch` 对池格指定 `new_version`，确认分钟先按旧版结账 |
 
 同刻混合 `(10,20,40)` 与 `(10,40,0)` 得 `(20,60,40)`。取 5 后带走 `(5,15,10)`。有水格平均龄为 `A/V`，残留为 `M/V`。每分钟 `A` 增 `V`，`M` 减 `k×V` 并在零截断。`low_residual` 或 `high_age` 任一阻断供出。`port_closed`、`wrong_direction`、`wrong_port_use` 和 `cell_isolated` 标明实际连接障碍。`cell_capacity` 表示余容不足。隔离格以专用恢复连接接收，复开时再核两项门槛和正体积。
+
+`quote` 从当前账况投影到申请分钟，在给出的有向转格口内搜索总调水量最小的跳序：每跳为正整数毫升，同一毫升经过两跳计两次调水量；每跳开始时按真实转格规则检查当下的来源、端口和目的容量，中转格可先混入再成为下一跳的合格来源；末态用目标取水口的真实取水条件检查拟取量。目标本来就能取时返回零调水，限额内无解时明确答复 `no_feasible_plan`。同样省水的多张单按目标格补混后的水龄余量、余氯余量、笔数、端口申请序依次取优，申请人无需另填计算模式，回执 `hops` 与 `margins` 标明选中的实际调量。试算不推进实账时钟、不移动库存、不留下实作分录。`blend` 只执行提交的跳序与调量：试算不锁水，执行在同一笔写事务中逐跳按当时实账核对，落账前再次确认取水口确实能供出拟取量，任一环节失败整单回滚；取水仍由 `reservoir draw` 另行办理。相同实作重放返回原回执。多跳实作记入 `blend_execution`，回执逐跳给出迁出三项量与前后余额，`audit` 核对其分录与库存，并继续认得旧的一跳 `mix_transfer` 记录。
 
 ## 单位和核对
 

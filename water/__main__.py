@@ -6,7 +6,7 @@ from pathlib import Path
 
 from .audit import audit, show
 from .demo import SCENARIOS, demo
-from .operations import GROUPS, submit
+from .operations import GROUPS, QUERIES, query, submit
 from .store import Book, Reject, dump, number, require
 
 
@@ -31,7 +31,7 @@ def parser():
         child = commands.add_parser(group, help=f'{group} 业务组')
         operations = child.add_subparsers(dest='operation', required=True)
         query_args(operations.add_parser('show', help='查询本组状态'))
-        for operation in handlers:
+        for operation in list(handlers) + [name for name in QUERIES.get(group, {}) if name not in handlers]:
             operations.add_parser(operation, help=f'{group} {operation}').add_argument('--file', type=Path, required=True)
     return root
 
@@ -39,7 +39,7 @@ def parser():
 TABLES = {
     'filter': 'filter_cell filter_run wash_event wash_cycle washwater_basin wash_source disposal',
     'contact': 'contact_lane water_parcel chemical_batch dose_event contact_interval path_attempt assessment',
-    'reservoir': 'reservoir_cell water_inventory port mix_transfer draw_event admission',
+    'reservoir': 'reservoir_cell water_inventory port mix_transfer blend_execution draw_event admission',
 }
 
 
@@ -74,6 +74,12 @@ def main(argv=None):
                 book.db.rollback()
             elif operation == 'demo':
                 result = demo(book, args.scenario)
+            elif operation in QUERIES.get(args.group, {}):
+                book.db.execute('BEGIN')
+                try:
+                    result = query(book, args.group, operation, json.loads(args.file.read_text(encoding='utf-8')))
+                finally:
+                    book.db.rollback()
             else:
                 result = submit(book, args.group, operation, json.loads(args.file.read_text(encoding='utf-8')))
         print(dump(result))
