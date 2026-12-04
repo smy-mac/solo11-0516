@@ -159,7 +159,8 @@ def assess(book, request):
     book.put('water_parcel', key, parcel)
     book.put('path_attempt', parcel['attempt'], attempt)
     record = dict(parcel=key, attempt=parcel['attempt'], qualified=not blockers, CT=attempt['CT'],
-                  blockers=blockers, **balance(parcel))
+                  blockers=blockers, signing='frozen_threshold', threshold=rule['CT'],
+                  rule_version=attempt['version'], **balance(parcel))
     book.put('assessment', request['action'], record, new=True)
     return dict(record, status='accepted_unmet' if blockers else 'success',
                 reason=blockers[0] if blockers else 'ok')
@@ -181,8 +182,12 @@ def handoff(book, key, at, destination):
         require(not blockers, blockers[0] if blockers else 'ok', blockers=blockers)
         attempt['state'] = 'admitted'
         book.put('path_attempt', parcel['attempt'], attempt)
+        corrections = [cid for cid, record, _ in book.items('correction')
+                       if record.get('parcel') == key and record.get('attempt') == parcel['attempt']]
         evidence = dict(attempt=parcel['attempt'], assessment=parcel['assessment'], CT=attempt['CT'],
-                        version=attempt['version'], minimum=rule['minimum'])
+                        version=attempt['version'], minimum=rule['minimum'],
+                        signing='frozen_threshold', corrections=corrections,
+                        recomputation=corrections[-1] if corrections else None)
     book.put('water_parcel', key, dict(parcel, location='admitted', destination=destination, V=0, M=0, A=0))
     return parcel, evidence
 
@@ -219,3 +224,8 @@ def discharge(book, request):
     book.put('path_attempt', parcel['attempt'], attempt)
     book.put('water_parcel', key, dict(parcel, location='discharged', V=0, M=0, A=0, qualified=False))
     return dict(moved=moved, destination=receiving)
+
+
+# Public correction entry (engine lives in water.correction; its contact
+# imports are lazy so there is no import cycle).
+from .correction import correct  # noqa: E402

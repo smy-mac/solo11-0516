@@ -54,12 +54,19 @@ python3 -B -m water filter backwash --help
 | `contact receive` | 对已登记外来水或在滤池侧的水团填 `lane` |
 | `contact dose` | `batch,volume` |
 | `contact advance` | `mode=flow` 或 `dwell` 填 `segment,start,end,flow`。`enter` 填 `segment,start`。实际绕行 `bypass` 填 `position` |
-| `contact assess` | 对水团核定当前尝试 |
+| `contact assess` | 对水团核定当前尝试，凭据带 `signing=frozen_threshold`、`threshold` 与规则版本 |
+| `contact correct` | 更正出口未移交水团的一笔 `dwell`：`dwell` 为该笔驻留实作的 `contact_interval` 记录 ID（亦可写 `record`），`start,end` 为原区间的缩短子集；别名 `contact correction` |
 | `contact reroute` | `lane`，可填当前目标 `path_version`，公共版本仍指原尝试 |
 | `contact discharge` | `destination` |
 | `contact switch` | 对空廊道填 `new_version` |
 
 各段 `[start,end)` 使用显式精确分钟，`end≤at`。流动时长为段有效容积除以流量。驻留要求具名入段证据和零流量，驻留结束后可从同一端点继续流动。廊段以外的间隔只衰减和增龄。10 毫升水的需氯为 10 微克，实投 1 毫升浓度 50 的药液后剩 40 微克。两段各 20 毫升，流量 10、`k=1/2` 时浓度 `4→3→2`，CT 分别 7 和 5，出口质量 20 微克。衰减触零后 CT 停止增长。`batch_expired` 在到期分钟即生效。`demand_unmet` 可由新实投补偿。`unproved_occupancy`、`interval_already_settled`、`wrong_segment` 与 `short_or_long_flow` 拒绝无效接触证据。`observed_bypass` 记实际隔离，回流新开尝试。核定后入格仍检查 `low_outlet_residual`。
+
+### 驻留更正与签字口径
+
+出口未移交的水团可经 `contact correct` 更正同一次已完成尝试中的一笔 `dwell`：请求引用该驻留实作记录（`dwell`），只允许把起点右移或终点左移为原区间的缩短子集，其余已确认动作的实际时刻、顺序和归属不变。缩出的空档按原尝试冻结规则的 `waiting` 口径结算；更正器以精确分数从该段 `enter` 锚点重放整条后续链——被改驻留、后续实投（沿用原 `dose_event.effective`，不再扣药库、不按批次当天状态重判）和后续廊段（按新的起始浓度重算 CT 与衰减）——把余额与总 CT 带到当前水团结算时点。原驻留、投药回执和先前核定原样保留，更正只追加 `correction` 记录（含逐步复算 trace、前后 CT/余额与分类调整额）和平衡的调整分录；守恒核查按修正后余额对账。更正不读写廊道占用与时钟，廊道已收下一团水时其占用不受影响。同一更正命令或实作身份原样重放（含重开账簿后的新进程）返回原回执；引用已被更正替代的驻留记录再申报更正，以 `dwell_record_superseded` 拒绝且不留余额调整；水团已入池后再更正以 `parcel_not_correctable` 拒绝。更正与入池先后进账时，后办者按先办者提交后的状态裁决。
+
+日常签字采用**按门槛签字**口径（报送无需填写模式）：`contact assess` 凭据证明本次尝试满足冻结规则的 CT 与出口余氯门槛；更正后的 `correction` 记录给出可追溯复算与更正后 `blockers`。`reservoir admit` 的移交入口（`water/inventory.py` 调 `contact.handoff`）始终用移交时刻的等待衰减重查资格并按更正后的当前 CT/余额裁决，不要求调用者先查询更正：更正后 CT 仍达门槛时同一入池申请直接收下，入池回执 `evidence` 绑定原签字（`assessment`）、所采信更正（`corrections`）与复算依据（`recomputation`），移交水量/质量/龄矩取等待到移交时刻后的实际余额；更正后 CT 低于门槛时入口以 `ct_shortfall` 拒绝，目标格库存不变，重办 `contact assess` 同样报告 CT 不足。例如 10 mL、M=40、A=0、需氯 0、等待衰减 0、段 `k=1`、原驻留 `[0,2)`、分钟 2 实投 +10、`[2,3)` 流完整段、出口下限 1：原账分钟 3 为 CT `17/2`、M=20、A=30；更正为 `[1,2)` 后回执为 CT 7、M=30、A=30，药库仍只扣一笔。CT 门槛 8 时分钟 4 入池被拒；CT 门槛 7 时分钟 4 直接入池，收 10 mL、M=30、A=40（含分钟 3→4 的等待增龄），且只收一次。
 
 ## 清水池格和端口
 

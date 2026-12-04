@@ -38,7 +38,7 @@ def parser():
 
 TABLES = {
     'filter': 'filter_cell filter_run wash_event wash_cycle washwater_basin wash_source disposal',
-    'contact': 'contact_lane water_parcel chemical_batch dose_event contact_interval path_attempt assessment',
+    'contact': 'contact_lane water_parcel chemical_batch dose_event contact_interval path_attempt assessment correction',
     'reservoir': 'reservoir_cell water_inventory port mix_transfer draw_event admission',
 }
 
