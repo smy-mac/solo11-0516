@@ -68,12 +68,50 @@ python3 -B -m water filter backwash --help
 | `reservoir setup` | `reservoir` 规则 `k,minimum,maximum_age`。`reservoir_cell` 填 `capacity`。`reservoir_seed` 填 `source,certificate,V,M,minimum,waiting` 与 `A` 或 `birth` |
 | `reservoir setup` 的 `port` 与 `port_version` | `use` 取 `tap,wash,inlet,recovery,transfer,recovery_transfer`，按方向填 `source` 或 `destination` 或两者。初开需 `open` |
 | `reservoir admit` | `parcel,port` |
+| `reservoir handover_open` | `items:[{parcel,port\|ports:[...]}]`，开单并立即办理第一轮；`target` 为单号，`version` 为单据版本 |
+| `reservoir handover_add` | `items` 同上，向未结同一张单追加具名水团与入口（只改清单，不办理） |
+| `reservoir handover_continue` | 仅公共字段；用原单号与新的 `at` 办理下一轮 |
+| `reservoir handover_close` | 仅公共字段；结单并解除余下水团的待办归属 |
+| `reservoir handover` | 统一入口，另填 `mode=open\|add\|continue\|close` |
 | `reservoir transfer` | `destination,port,volume` |
 | `reservoir draw` | `port,volume` |
 | `reservoir isolate` / `reservoir reopen` | 隔离关闭出水口，复开用 `ports` 指定开启的出水口 |
 | `reservoir valve` / `reservoir switch` | `valve` 对端口指定 `open` 及可选 `new_version`。`switch` 对池格指定 `new_version`，确认分钟先按旧版结账 |
 
 同刻混合 `(10,20,40)` 与 `(10,40,0)` 得 `(20,60,40)`。取 5 后带走 `(5,15,10)`。有水格平均龄为 `A/V`，残留为 `M/V`。每分钟 `A` 增 `V`，`M` 减 `k×V` 并在零截断。`low_residual` 或 `high_age` 任一阻断供出。`port_closed`、`wrong_direction`、`wrong_port_use` 和 `cell_isolated` 标明实际连接障碍。`cell_capacity` 表示余容不足。隔离格以专用恢复连接接收，复开时再核两项门槛和正体积。
+
+## 入池交接单（可续办）
+
+`reservoir handover_open` 开一张具名交接单（实体 `handover_order`），清单逐行给出水团 `parcel` 与该团准走的具名入口 `port`（单个）或 `ports`（多个候选）。开单即按请求 `at` 办理第一轮；之后 `reservoir handover_continue` 用同一单号、新的确认分钟报送下一轮；`handover_add` 可向同一张未结单追加水团（只改清单）；`handover_close` 结单。
+
+每轮先在**不改账**的前提下按当时实账投影评估每个待办团的全部候选入口：沿用 `contact.handoff` 的等待衰减与出口余氯（及 CT、需氯、路径）重查，沿用 `ports.connection` 的入口用途/方向/开启/端口时钟与格隔离裁决，再按各格剩余容量做精确的最大总体积多选装箱（水团整团入一格，同格多团共用余容）。同量最优解按 `(水团, 格号, 入口)` 字典序取唯一可重复选法。只有中选水团走与 `reservoir admit` 相同的 `inventory.admit_one` 内核落账：按移交时的 `V,M,A` 写 `parcel:团 → cell:格` 分录与 `admission` 回执，等待衰减分录照常。搜过未中选的尝试不消费水团、不推进任何时钟、不留分录；因余氯/端口/容量等不能入池的团保留待办，并在回执 `pending` 中给出 `blockers` 与投影值。
+
+回执的 `admitted` 列出本轮实入水团、格号、入口、体积、`admission` 记录键与库存余额，`pending` 列出仍待办水团及其评估。一轮内的全部入池、单据待办更新与分录在同一事务事件提交；处理器中途遇到技术故障时整轮回滚，可用原命令/实作身份重试。相同命令或实作的有效负载重放返回原回执，重开账簿后重送第一轮报送不会变成新一轮。
+
+归属与旧入口的固定策略为**交接单独占受理**：任一待办水团已挂在未结交接单上时，旧 `reservoir admit` 一律拒绝 `parcel_handed_over`，拒绝结果带 `order`、`registered_ports` 与接手提示（用单号 `handover_continue` 报新分钟，或 `handover_close` 释放）。同一待办团不能同时挂两张未结单（开单/加团即拒）。结单解除余下水团的归属，此后旧入口恢复原手续；已入池团的 `admission` 与单据条目始终可经 `show --kind handover_order --id 单号` 和 `audit` 追查。未挂单水团的 `reservoir admit` 行为不变，水团无论经哪条入口都只结算一次（每个 `water_parcel` 至多一条 `admission`）。
+
+两格空池 A 容 6、B 容 4；已核定 P=4 可走 A/B，Q=6 只走 A，R=2 只走 A。开单清单给 P 的 `ports=[inA,inB]`、Q/R 为 `[inA]`，第一轮最优为 P→`inB`（B 收 4）、Q→`inA`（A 收 6），合计 10，R 留待办。下一分钟先从 A 的 `tapA` 实取 2 mL（A 余 4），旧入口申请 R 被 `parcel_handed_over` 拒绝，再 `handover_continue` 即在 A 收 R 的 2 mL，终态 A=6、B=4。若 R 在第一轮确认时余氯恰好等于下限而等待衰减为正、下一分钟跌破下限，则续办时 R 以 `low_outlet_residual` 留待办，A 保持取水后的 4 mL；旧核定回执与新腾出的空位都不替代当刻移交核定。完整可运行核对见 `tests/test_handover.py` 与场景 `handover-pqr`：
+
+```sh
+work=$(mktemp -d)
+python3 -B -m water --db "$work/plant.db" init
+python3 -B -m water --db "$work/plant.db" demo --scenario handover-pqr
+python3 -B -m unittest tests.test_handover
+rm -r "$work"
+```
+
+开单请求示例：
+
+```json
+{"command":"ho-open-1","action":"ho-round-1","target":"sheet-pqr","at":0,"version":"sheet-v1",
+ "items":[{"parcel":"P","ports":["inA","inB"]},{"parcel":"Q","ports":["inA"]},{"parcel":"R","ports":["inA"]}]}
+```
+
+续办请求示例（`target` 即单号，`version` 与开单一致，`at` 为新的确认分钟，`command/action` 每次换新身份）：
+
+```json
+{"command":"ho-cont-2","action":"ho-round-2","target":"sheet-pqr","at":1,"version":"sheet-v1"}
+```
 
 ## 单位和核对
 

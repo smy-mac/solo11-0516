@@ -1,7 +1,7 @@
 """Public application entry points shared by CLI and fixture execution."""
 from functools import partial
 
-from . import backwash, contact, dosing, filtration, inventory, setup
+from . import backwash, contact, dosing, filtration, handover, inventory, setup
 from .store import number, require
 
 
@@ -33,7 +33,10 @@ GROUPS = {
                     switch=setup.lane_switch),
     'reservoir': dict(admit=inventory.admit, transfer=inventory.transfer, isolate=inventory.isolate,
                       reopen=inventory.reopen, draw=inventory.draw, switch=inventory.switch,
-                      valve=inventory.set_port),
+                      valve=inventory.set_port,
+                      handover_open=handover.open_order, handover_add=handover.add_items,
+                      handover_continue=handover.continue_round, handover_close=handover.close_order,
+                      handover=handover.handover),
 }
 for name, handlers in GROUPS.items():
     handlers['setup'] = partial(setup.setup, group=name)

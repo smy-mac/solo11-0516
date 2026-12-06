@@ -92,23 +92,35 @@ def draw(book, request):
     return record
 
 
-def admit(book, request):
+def admit_one(book, *, cell_key, port_key, parcel_key, at, record_key):
+    """Authoritative single-parcel intake adjudication shared by ``reservoir admit``
+    and handover rounds: cell clock/decay, port direction/open/clock, the contact
+    handover re-check with waiting decay, and shared cell capacity."""
     from .contact import handoff
-    key = request['target']
-    cell, body, _ = account(book, key, request['at'])
-    book.match(request, cell)
-    connection = ports.connection(book, request['port'], target=key,
-                                  uses={'recovery'} if cell['isolated'] else {'inlet', 'recovery'}, at=request['at'])
-    parcel = ident(request['parcel'])
-    source, evidence = handoff(book, parcel, request['at'], key)
+    cell, body, _ = account(book, cell_key, at)
+    connection = ports.connection(book, port_key, target=cell_key,
+                                  uses={'recovery'} if cell['isolated'] else {'inlet', 'recovery'}, at=at)
+    source, evidence = handoff(book, parcel_key, at, cell_key)
     moved = balance(source)
     add(cell, body, moved)
-    book.put('water_inventory', key, body)
-    book.move(f'parcel:{parcel}', f'cell:{key}', **moved)
-    record = dict(parcel=parcel, cell=key, moved=moved, port=request['port'],
+    book.put('water_inventory', cell_key, body)
+    book.move(f'parcel:{parcel_key}', f'cell:{cell_key}', **moved)
+    record = dict(parcel=parcel_key, cell=cell_key, moved=moved, port=port_key,
                   port_version=connection['version'], evidence=evidence, after=balance(body))
-    book.put('admission', request['action'], record, new=True)
+    book.put('admission', record_key, record, new=True)
     return record
+
+
+def admit(book, request):
+    key = request['target']
+    parcel = ident(request['parcel'])
+    # Fixed policy: an open handover sheet exclusively owns its pending parcels.
+    from .handover import guard_legacy_admit
+    guard_legacy_admit(book, parcel)
+    cell = book.get('reservoir_cell', key)
+    book.match(request, cell)
+    return admit_one(book, cell_key=key, port_key=request['port'], parcel_key=parcel,
+                     at=request['at'], record_key=request['action'])
 
 
 def transfer(book, request):

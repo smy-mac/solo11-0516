@@ -6,7 +6,7 @@ import unittest
 from fractions import Fraction
 from pathlib import Path
 
-from water import audit, backwash, contact, dosing, filtration, inventory, operations, ports, store
+from water import audit, backwash, contact, dosing, filtration, handover, inventory, operations, ports, store
 from water.demo import SCENARIOS, Scenario, demo
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -32,7 +32,7 @@ class WaterTest(unittest.TestCase):
         return operations.submit(self.book, group, action, request)
 
     def test_00_imported_modules(self):
-        for module in (audit, backwash, contact, dosing, filtration, inventory, operations, ports, store):
+        for module in (audit, backwash, contact, dosing, filtration, handover, inventory, operations, ports, store):
             print(f'{module.__name__}.__file__ = {module.__file__}', flush=True)
             self.assertTrue(Path(module.__file__).resolve().is_relative_to(ROOT))
 

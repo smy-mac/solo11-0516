@@ -46,6 +46,31 @@ def audit(book):
                 admissions = [record for _, record, _ in book.items('admission') if record['parcel'] == key]
                 if len(admissions) != int(obj['location'] == 'admitted'):
                     errors.append(dict(parcel=key, admissions=len(admissions)))
+    pending_attachments = defaultdict(list)
+    for order_id, order, _ in book.items('handover_order'):
+        if order.get('status') == 'open':
+            for item in order.get('items', []):
+                if item['state'] == 'pending':
+                    pending_attachments[item['parcel']].append(order_id)
+                elif item['state'] == 'admitted':
+                    row = book.db.execute('SELECT data FROM admission WHERE id=?',
+                                          (item.get('admission'),)).fetchone()
+                    if row is None:
+                        errors.append(dict(handover_order=order_id, parcel=item['parcel'],
+                                           problem='missing_admission', admission=item.get('admission')))
+                    else:
+                        record = load(row[0])
+                        if record.get('parcel') != item['parcel'] or record.get('cell') != item.get('cell'):
+                            errors.append(dict(handover_order=order_id, parcel=item['parcel'],
+                                               problem='admission_mismatch'))
+                    parcel_row = book.db.execute('SELECT data FROM water_parcel WHERE id=?',
+                                                 (item['parcel'],)).fetchone()
+                    if parcel_row is None or load(parcel_row[0]).get('location') != 'admitted':
+                        errors.append(dict(handover_order=order_id, parcel=item['parcel'],
+                                           problem='parcel_not_admitted'))
+    for parcel, order_ids in pending_attachments.items():
+        if len(order_ids) > 1:
+            errors.append(dict(parcel=parcel, orders=order_ids, problem='double_handover_attachment'))
     for key, transfer, seq in book.items('mix_transfer'):
         for unit, value in transfer['debit'].items():
             entries = [(account, load(amount)) for account, amount in book.db.execute(

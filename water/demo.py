@@ -245,6 +245,40 @@ def cell_reopen(s, recycled=False):
     s.draw(minute, 5)
 
 
+def handover_pqr(s):
+    # Two empty cells with the brief's exact capacities and named inlets.
+    s.setup('reservoir', 'reservoir', 'r1', 'r1', k=0, minimum=1, maximum_age=999)
+    s.setup('reservoir', 'reservoir_cell', 'A', 'r1', capacity=6)
+    s.setup('reservoir', 'reservoir_cell', 'B', 'r1', capacity=4)
+    s.setup('reservoir', 'port', 'inA', 'r1', use='inlet', open=True,
+            destination=s.key('A'))
+    s.setup('reservoir', 'port', 'inB', 'r1', use='inlet', open=True,
+            destination=s.key('B'))
+    s.setup('reservoir', 'port', 'tapA', 'r1', use='tap', open=True, source=s.key('A'))
+    s.seed('reservoir_seed', 'P', 4, 8, 0, waiting=0, minimum=0)
+    s.seed('reservoir_seed', 'Q', 6, 12, 0, waiting=0, minimum=0)
+    s.seed('reservoir_seed', 'R', 2, 4, 0, waiting=0, minimum=0)
+    # Round 1: P may use A or B; Q only A; R only A.  Exact max packing is
+    # P->B (4) + Q->A (6) = 10 mL, leaving R pending.
+    opened = s.call('reservoir', 'handover_open', 'sheet', 0, 'sheet-v1',
+                    items=[dict(parcel=s.key('P'), ports=[s.key('inA'), s.key('inB')]),
+                           dict(parcel=s.key('Q'), ports=[s.key('inA')]),
+                           dict(parcel=s.key('R'), ports=[s.key('inA')])])
+    assert opened['selected_total'] == 10
+    assert [(a['parcel'], a['cell']) for a in opened['admitted']] == [
+        (s.key('P'), s.key('B')), (s.key('Q'), s.key('A'))]
+    # Next minute a real 2 mL draw frees A's capacity; quality and clock allow it.
+    s.draw(1, 2, cell='A', port='tapA')
+    # Fixed policy: the sheet exclusively owns pending R; the legacy entry refuses.
+    s.call('reservoir', 'admit', 'A', 1, 'r1', parcel=s.key('R'), port=s.key('inA'),
+           expect='parcel_handed_over')
+    # Continuing the original order settles R for the new minute (+2 mL).
+    continued = s.call('reservoir', 'handover_continue', 'sheet', 1, 'sheet-v1')
+    assert continued['selected_total'] == 2
+    assert [(a['parcel'], a['cell'], a['volume']) for a in continued['admitted']] == [
+        (s.key('R'), s.key('A'), 2)]
+
+
 SCENARIOS = {
     'filter-normal': filter_normal, 'filter-failure': filter_failure,
     'contact-normal': contact_normal, 'contact-failure': contact_failure,
@@ -253,6 +287,7 @@ SCENARIOS = {
     'filter-to-tap-stale': lambda s: filter_to_tap(s, stale=True),
     'wash-loop': wash_loop, 'wash-loop-recovery': lambda s: wash_loop(s, fault=True),
     'cell-reopen': cell_reopen, 'cell-reopen-recovery': lambda s: cell_reopen(s, recycled=True),
+    'handover-pqr': handover_pqr,
 }
 
 
