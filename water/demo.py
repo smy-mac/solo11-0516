@@ -14,7 +14,7 @@ class Scenario:
     def call(self, group, operation, target, at, version, *, expect='ok', **payload):
         action = self.key(f'event-{len(self.receipts) + 1}')
         request = dict(command=action, target=self.key(target), at=at, version=self.key(version), **payload)
-        if operation != 'setup':
+        if operation not in ('setup', 'calibrate', 'observe', 'plan'):
             request['action'] = action
         receipt = submit(self.book, group, operation, request)
         self.receipts.append(receipt)
@@ -46,6 +46,27 @@ class Scenario:
 
     def recover(self, at, expect='ok'):
         return self.call('filter', 'recover', 'sand', at, 'w1', cycle=self.key('cycle'), expect=expect)
+
+    def calibration(self, name, payload, at=0, expect='ok'):
+        return self.call('filter', 'calibrate', 'sand', at, 'f1', expect=expect,
+                         data=dict(kind=name, **payload))
+
+    def calibration_setup(self, *, Hmax=10, policy='joint',
+                          Srestore=2, continuous=1, settle=1):
+        self.setup('filter', 'filter', 'f1', 'f1', H0=2, a=1, Hmax=Hmax, demand=1)
+        self.setup('filter', 'wash', 'w1', 'w1', Srestore=Srestore, area=2, Imin=1,
+                   b=2, continuous=continuous, settle=settle)
+        self.setup('filter', 'filter_cell', 'sand', 'f1')
+        self.setup('filter', 'washwater_basin', 'waste', 'w1', capacity=40)
+        self.setup('filter', 'wash_source', 'truck', 'w1',
+                   source=self.key('truck-lot'), certificate=self.key('truck-proof'), V=40, M=0)
+        return self.calibration('enable', dict(policy=policy, H0=dict(lo=2, hi=4),
+                                               a=dict(lo=1, hi=2)))
+
+    def reading(self, ref, minute, lo, hi, *, at=None, expect='ok'):
+        return self.calibration('reading', dict(ref=ref, minute=minute,
+                                                H=dict(lo=lo, hi=hi)),
+                                at=minute if at is None else at, expect=expect)
 
     def contact_setup(self, *, waiting=0, minimum=2, ct=12, cross_zero=False):
         half = dict(n=1, d=2)

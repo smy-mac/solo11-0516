@@ -1,6 +1,7 @@
 """Read-only account reconciliation, receipt history and time projections."""
 from collections import defaultdict
 
+from . import calibration
 from .backwash import obligations
 from .filtration import remaining
 from .inventory import account, age, failures, ratios
@@ -71,8 +72,13 @@ def show(book, *, kind=None, identity=None, at=None, start=None, end=None, conce
             row = dict(kind=table, id=key, seq=seq, state=state)
             if table == 'filter_cell':
                 row.update(obligations(book, state))
+                cal = calibration.active(book, key)
+                if cal is not None:
+                    row['calibration'] = calibration.summary(cal)
+                    row['head_upper'] = calibration.head_upper(cal, state['S'])
                 if concentration is not None:
-                    row['upper_volume'] = remaining(state, book.version('filter', state['version']), concentration)
+                    row['upper_volume'] = remaining(
+                        state, book.version('filter', state['version']), concentration, cal)
             if table == 'washwater_basin':
                 row['waste_free'] = state['capacity'] - state['V']
             if table == 'reservoir_cell':

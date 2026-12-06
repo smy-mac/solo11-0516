@@ -1,4 +1,5 @@
 """Real wash segments, waste capacity, disposal and restart obligations."""
+from . import calibration
 from .filtration import head, interval
 from .inventory import balance, inventory, take, withdraw
 from .store import advance_clock, ident, number, require
@@ -108,10 +109,26 @@ def recover(book, request):
     earliest = duties['earliest_recover']
     require(earliest is not None, 'wash_incomplete', **duties)
     require(request['at'] >= earliest, 'settling', **duties)
-    require(cell['H'] < book.version('filter', cell['version'])['Hmax'], 'filter_unavailable')
+    curve = book.version('filter', cell['version'])
+    cal = calibration.active(book, key)
+    if cal is None:
+        require(cell['H'] < curve['Hmax'], 'filter_unavailable')
+        evidence = None
+    else:
+        action_id, last_event, _ = calibration.last_wash(book, key, cell['cycle'])
+        rule = book.version('wash', cycle['version'])
+        deadline = last_event['end'] + rule['settle']
+        reading = next((item for item in cal['readings']
+                        if item['ref'] == action_id and item['minute'] >= deadline), None)
+        require(reading is not None, 'missing_calibration_reading', ref=action_id,
+                settle_from=last_event['end'], settle_deadline=deadline, **duties)
+        bound = calibration.head_upper(cal, cell['S'])
+        require(bound < curve['Hmax'], 'filter_unavailable',
+                evidence=calibration.summary(cal), head_upper=bound)
+        evidence = dict(reading=reading, head_upper=bound, **calibration.summary(cal))
     advance_clock(cell, request['at'])
     cell['state'] = 'ready'
     cycle.update(status='recovered', recovered_at=request['at'])
     book.put('filter_cell', key, cell)
     book.put('wash_cycle', cell['cycle'], cycle)
-    return dict(state='ready', cycle=cell['cycle'], **duties)
+    return dict(state='ready', cycle=cell['cycle'], evidence=evidence, **duties)

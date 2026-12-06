@@ -43,8 +43,19 @@ python3 -B -m water filter backwash --help
 | `filter backwash` | `cycle,start,end,volume,basin`，`source` 或 `cell,port`，可附 `observation`，`version` 为洗次规则 |
 | `filter dispose` | 对废水池填 `volume` |
 | `filter recover` | 对滤格填 `cycle` 与洗次规则版本 |
+| `filter calibrate` | `data.kind=enable` 填 `policy` 与 `H0,a` 的有界区间；`data.kind=reading` 填 `ref,minute,H` 闭合区间 |
 
 捕集质量等于浓度乘体积，水头损失为 `H0+a×S`。曲线 `2,1,12` 从零沉积实滤 10 毫升浓度 1 得 `S=10,H=12`，仍生成 10 毫升水团，滤格随后待洗。反洗强度为实洗量除以时长和面积。面积 2 时，2 分钟用 4 毫升达到强度 1。脱污率 2 时除去 4 微克，废池接纳 4 毫升与 4 微克固体。连续有效时间足 2 分钟且 `S≤6`，距最后流动结束静置 2 分钟可复滤。`head_limit` 附滤量上界，`waste_capacity` 和 `insufficient_water` 附当前实作上限。`weak_wash` 仍计真实耗水及废池占用。`wash_incomplete` 和 `settling` 给出复滤义务。
+
+### 换表期的临时标定
+
+单个滤格可经 `filter calibrate`（非实作命令，无 `action`）显式启用临时标定，登记 `H0` 与正斜率 `a` 的有界初始区间和日常签发口径 `policy`：`joint` 在全部已采信读数仍共同成立的 `(H0,a)` 联合可行域上直接求压差上界；`box` 先取两参数在联合可行域内各自可达的上下界，再用包围盒求保守上界。两种口径都先检验读数能否共同成立，不能用各参数各自有解代替。`Hmax`、产水需氯规则与洗次参数仍取已登记版本，固体账 `S` 只由实际滤程和实洗改变，标定本身不产生任何守恒分录。
+
+读数报送 `data.kind=reading` 须带所引实际滤洗动作 `ref`、测量分钟 `minute` 和闭合压差区间 `H`。约束使用该动作实作结束时账面 `S`，报送人不能填 `S`，也不采用报送当天的 `S`。测量分钟必须严格落在所引动作结束之后、下一次实际滤洗开始之前，允许晚到；迟到读数可收紧后续核定，已生成的水团、滤洗分录和原回执保持原样。每次纳入前检查是否还有同一对 `H0,a` 能同时解释全部已采信读数，矛盾读数以 `conflicting_reading` 拒绝并保留可查回执，重开账簿仍沿用拒绝前的标定证据。窗口违规为 `reading_out_of_window`，重复启用为 `duplicate_entity`，未知口径为 `invalid_policy`。
+
+启用标定后，`filter run` 与 `filter recover` 用当时可证实的压差上界替代固定曲线水头：超限整笔拒绝（`head_limit` 附 `upper_volume`、`head_upper` 和所用证据），不推进滤格时钟也不生成水团；上界恰达 `Hmax` 时滤格转入待洗。复产还要求一条归属本洗次最后一段实洗、且测量分钟不早于该段静置届满时刻的读数，否则 `missing_calibration_reading`；追加实洗后按新的末段重新认定静置时间和读数归属。未启用临时标定的滤格仍按原固定曲线手续滤洗和复产，回执 `evidence` 为 `null`。
+
+例如登记 `H0∈[2,4]`、`a∈[1,2]`，实滤到 `S=1`、`S=2` 后先采信第二次停流 `H=6`，再补报第一次停流 `H=21/4`：后者单看初始区间可成立，但与已采信读数合用要求 `a=3/4`，故拒绝。当前 `S=2,Hmax=10`、浓度 1 时，联合口径在 `S=4` 的上界为 10，可签 2 mL 后转入待洗；包围盒口径在 `S=4` 的上界为 12，须拒 2 mL，但可签 1 mL（`S=3` 上界恰为 10）；两种口径都拒 3 mL。
 
 ## 接触
 

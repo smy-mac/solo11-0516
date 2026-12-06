@@ -1,7 +1,7 @@
 """Public application entry points shared by CLI and fixture execution."""
 from functools import partial
 
-from . import backwash, contact, dosing, filtration, inventory, setup
+from . import backwash, calibration, contact, dosing, filtration, inventory, setup
 from .store import number, require
 
 
@@ -27,7 +27,7 @@ def evidence(book, request, group, kind):
 
 GROUPS = {
     'filter': dict(run=filtration.run, backwash=backwash.backwash, dispose=backwash.dispose,
-                   recover=backwash.recover),
+                   recover=backwash.recover, calibrate=calibration.calibrate),
     'contact': dict(receive=contact.receive, dose=dosing.dose, advance=contact.advance,
                     assess=contact.assess, reroute=contact.reroute, discharge=contact.discharge,
                     switch=setup.lane_switch),
@@ -43,4 +43,4 @@ for name, handlers in GROUPS.items():
 
 def submit(book, group, operation, request):
     return book.execute(group, operation, request, GROUPS[group][operation],
-                        actual=operation not in {'setup', 'observe', 'plan'})
+                        actual=operation not in {'setup', 'observe', 'plan', 'calibrate'})
